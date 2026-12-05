@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quant-stuff"
+version = "0.1.0"
+description = "Local-first portfolio accounting and point-in-time research scaffold"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+quant-stuff = "quant_stuff.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
