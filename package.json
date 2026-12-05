@@ -1,0 +1,12 @@
+{
+  "name": "quant-stuff",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Local-first portfolio research prototype (Node.js)",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

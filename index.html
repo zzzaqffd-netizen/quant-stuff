@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quant Stuff · Local research</title>
+<style>body{font:16px system-ui;max-width:960px;margin:2.5rem auto;padding:0 1rem;color:#17202a}h1{margin-bottom:.2rem}.muted{color:#586575}.card{border:1px solid #ccd3da;border-radius:10px;padding:1rem;margin:1rem 0}code{background:#eef1f4;padding:.15rem .3rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{padding:.5rem .8rem}</style></head>
+<body><h1>Quant Stuff</h1><p class="muted">Node.js prototype · local-only research · no broker or order execution</p>
+<div class="card"><h2>Scope and data quality</h2><p>This increment stores explicit instrument identities, point-in-time observations, portfolios, external flows, and valuations. Unknown availability is excluded from as-of queries. It does not infer a total portfolio value.</p><p><strong>Do not enter personal financial data into a public Vercel deployment.</strong> Vercel function storage is ephemeral; this prototype is for local use.</p></div>
+<div class="card"><h2>Create a research portfolio</h2><form id="portfolio"><label>Name <input name="name" required value="Research"></label> <label>Reporting currency <input name="reporting_currency" required value="USD" maxlength="8"></label> <button>Create</button></form><pre id="message"></pre></div>
+<div class="card"><h2>Instruments</h2><button id="refresh">Refresh</button><pre id="instruments">Loading…</pre></div>
+<div class="card"><h2>Portfolios</h2><pre id="portfolios">Loading…</pre></div>
+<script>
+async function refresh(){for(const key of ['instruments','portfolios']){const r=await fetch('/api/'+key);document.getElementById(key).textContent=JSON.stringify(await r.json(),null,2)}}
+document.querySelector('#refresh').onclick=refresh;
+document.querySelector('#portfolio').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target));const r=await fetch('/api/portfolios',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.querySelector('#message').textContent=JSON.stringify(await r.json(),null,2);refresh()};refresh();
+</script></body></html>
