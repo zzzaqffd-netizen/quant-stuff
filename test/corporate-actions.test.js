@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { postCorporateAction, projectCorporateLotChanges } from '../lib/corporate-actions.js';
+
+const tx=(overrides={})=>({account_id:'brokerage',idempotency_key:'corp-1',instrument_id:'ETF:A',effective_at:'2025-06-01T10:00:00Z',action:'split',ratio_numerator:'2',ratio_denominator:'1',...overrides});
+
+test('split and reverse split are distinct idempotent corporate actions',()=>{let state={events:[]};const first=postCorporateAction(state,tx());assert.equal(first.event.action,'split');assert.equal(postCorporateAction(first.state,tx()).duplicate,true);assert.throws(()=>postCorporateAction(first.state,tx({ratio_numerator:'3'})),/different transaction/);const reverse=postCorporateAction(first.state,tx({idempotency_key:'reverse',action:'reverse_split',ratio_numerator:'1',ratio_denominator:'10'}));assert.equal(reverse.event.action,'reverse_split');});
+
+test('cash-in-lieu is balanced and withholding is separate',()=>{const r=postCorporateAction({events:[]},tx({action:'cash_in_lieu',currency:'USD',amount:'12.5',withholding_tax:'2.5',related_action_id:'action-1'}));assert.equal(r.event.net_amount,'10');assert.equal(r.event.journal.reduce((sum,l)=>sum+Number(l.debit)-Number(l.credit),0),0);assert.throws(()=>postCorporateAction({events:[]},tx({action:'cash_in_lieu',currency:'USD',amount:'1',withholding_tax:'2',related_action_id:'a'})),/cannot exceed/);});
+
+test('spinoff requires distributed instrument and exact ratio; dividend is a corporate action',()=>{assert.throws(()=>postCorporateAction({events:[]},tx({action:'spinoff',ratio_numerator:'1',ratio_denominator:'4'})),/distributed_instrument_id/);const spin=postCorporateAction({events:[]},tx({action:'spinoff',distributed_instrument_id:'ETF:B',ratio_numerator:undefined,allocation:{ratio_numerator:'1',ratio_denominator:'4'},basis_fraction:'0.1'}));assert.equal(spin.event.distributed_instrument,'ETF:B');const dividend=postCorporateAction({events:[]},tx({action:'dividend',instrument_id:'ETF:A',currency:'USD',gross_amount:'10',withholding_tax:'2'}));assert.equal(dividend.event.action,'dividend');assert.equal(dividend.event.net_amount,'8');});
+
+test('lot projection applies fractional split ratio safely without changing basis',()=>{const state={events:[{type:'buy',lot_id:'lot-1',account_id:'brokerage',instrument_id:'ETF:A',currency:'USD',occurred_at:'2025-01-01T00:00:00Z',quantity:'2',cost_basis:'20'},{type:'corporate_action',action:'split',account_id:'brokerage',instrument_id:'ETF:A',effective_at:'2025-06-01T00:00:00Z',ratio_numerator:'3',ratio_denominator:'2'}]};const lots=projectCorporateLotChanges(state.events);assert.equal(lots[0].remaining_quantity,300000000n);assert.equal(lots[0].remaining_basis,2000000000n);});
