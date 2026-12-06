@@ -1,3 +1,6 @@
+import dotenv from 'dotenv';
+dotenv.config({ path: '.env.local' });
+
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { access } from 'node:fs/promises';
