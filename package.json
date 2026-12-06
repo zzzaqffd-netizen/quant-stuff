@@ -7,6 +7,11 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node server.js",
+    "migrate": "node scripts/migrate.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "pg": "^8.13.1"
   }
 }
