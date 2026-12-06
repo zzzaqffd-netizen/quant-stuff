@@ -8,10 +8,12 @@ import { handleAccounting } from './lib/accounting-store.js';
 import { handleExtensions } from './api/accounting-extensions.js';
 import { handleAnalytics } from './api/analytics.js';
 import { handleCorporateActions } from './api/corporate-actions.js';
+import { handleMarketData } from './api/market-data.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const server = createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
+  if (pathname.startsWith('/api/market-data')) return handleMarketData(req, res);
   if (pathname.startsWith('/api/corporate-actions')) return handleCorporateActions(req, res);
   if (pathname.startsWith('/api/analytics/')) return handleAnalytics(req, res);
   if (pathname.startsWith('/api/accounting/lots') || ['/api/accounting/dividends','/api/accounting/reinvestments','/api/accounting/corporate-actions'].includes(pathname)) return handleExtensions(req, res);

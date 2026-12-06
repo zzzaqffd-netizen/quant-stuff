@@ -4,15 +4,13 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { Pool } from 'pg';
 
-// Load local secrets for CLI use; hosted environments supply DATABASE_URL directly.
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
-
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required to run accounting migrations');
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required to run migrations');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, application_name: 'quant-stuff-migrate' });
 try {
-  const schema = await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), '../db/001_accounting.sql'), 'utf8');
-  await pool.query(schema);
-  console.log('Accounting PostgreSQL schema is ready.');
-} finally {
-  await pool.end();
-}
+  const root=path.dirname(fileURLToPath(import.meta.url));
+  for(const name of ['001_accounting.sql','002_accounting_corporate_actions.sql','003_market_data.sql']) {
+    await pool.query(await readFile(path.join(root,'../db',name),'utf8'));
+    console.log(`Applied ${name}`);
+  }
+} finally { await pool.end(); }
