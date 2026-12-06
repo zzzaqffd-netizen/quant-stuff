@@ -4,10 +4,12 @@
     { "src": "api/index.js", "use": "@vercel/node" },
     { "src": "api/accounting.js", "use": "@vercel/node" },
     { "src": "api/accounting-extensions.js", "use": "@vercel/node" },
+    { "src": "api/analytics.js", "use": "@vercel/node" },
     { "src": "index.html", "use": "@vercel/static" },
     { "src": "accounting.html", "use": "@vercel/static" }
   ],
   "routes": [
+    { "src": "/api/analytics/(.*)", "dest": "/api/analytics.js" },
     { "src": "/api/accounting/(lots|dividends|reinvestments|corporate-actions)(/.*)?", "dest": "/api/accounting-extensions.js" },
     { "src": "/api/accounting(/.*)?", "dest": "/api/accounting.js" },
     { "src": "/api/(.*)", "dest": "/api/index.js" },

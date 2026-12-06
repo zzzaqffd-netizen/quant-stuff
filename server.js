@@ -6,10 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { handle } from './api/index.js';
 import { handleAccounting } from './lib/accounting-store.js';
 import { handleExtensions } from './api/accounting-extensions.js';
+import { handleAnalytics } from './api/analytics.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const server = createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
+  if (pathname.startsWith('/api/analytics/')) return handleAnalytics(req, res);
   if (pathname.startsWith('/api/accounting/lots') || ['/api/accounting/dividends','/api/accounting/reinvestments','/api/accounting/corporate-actions'].includes(pathname)) return handleExtensions(req, res);
   if (pathname.startsWith('/api/accounting')) return handleAccounting(req, res);
   if (pathname.startsWith('/api/')) return handle(req, res);
