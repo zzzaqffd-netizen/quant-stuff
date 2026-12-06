@@ -3,6 +3,7 @@ import { units, decimal } from '../lib/engine.js';
 import { createSnapshot, reconcileSnapshots, valuePositionsInBase, previewCorporateAction } from '../lib/portfolio-tools.js';
 import { readStore, transactStore } from '../lib/json-store.js';
 import { createLedgerEvent, listLedgerEvents, reverseLedgerEvent, transitionLedgerEvent } from '../lib/ledger.js';
+import { executeBacktest } from '../lib/backtest.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const text=(value,field)=>{if(typeof value!=='string'||!value.trim())throw new Error(`${field} is required`);return value.trim()};
@@ -21,6 +22,8 @@ export async function handle(req,res){
    if(route==='/api/snapshots')return json(res,200,db.snapshots);
    if(route==='/api/corporate-actions')return json(res,200,db.corporate_actions);
    if(route==='/api/ledger/events')return json(res,200,listLedgerEvents(db,url.searchParams.get('scope')));
+   if(route==='/api/runs')return json(res,200,db.runs||[]);
+   if(route.startsWith('/api/runs/')){const run=(db.runs||[]).find(x=>x.id===decodeURIComponent(route.slice('/api/runs/'.length)));return run?json(res,200,run):json(res,404,{error:'unknown run'});}
    if(route==='/api/observations/as-of'){
     const decision=timestamp(url.searchParams.get('decision_at'),'decision_at'),id=url.searchParams.get('instrument_id');
     return json(res,200,db.observations.filter(x=>x.instrument_id===id&&x.available_at&&x.available_at<=decision).sort((a,b)=>a.effective_at.localeCompare(b.effective_at)));
@@ -29,6 +32,7 @@ export async function handle(req,res){
   }
   if(req.method!=='POST')return json(res,405,{error:'method not allowed'});
   const input=await body(req);
+  if(route==='/api/backtests'){const artifact=await executeBacktest(input);return json(res,201,artifact);}
   if(route==='/api/reconciliations'){
    const db=await readStore(),expected=db.snapshots.find(x=>x.id===input.expected_snapshot_id),observed=db.snapshots.find(x=>x.id===input.observed_snapshot_id);
    if(!expected||!observed)throw new Error('unknown snapshot id');return json(res,200,reconcileSnapshots(expected,observed));
@@ -41,11 +45,7 @@ export async function handle(req,res){
   const result=await transactStore(db=>{
    const ledgerAction=route.match(/^\/api\/ledger\/events\/([^/]+)\/(validate|post|review|reject|reversal)$/);
    if(route==='/api/ledger/events')return createLedgerEvent(db,input);
-   if(ledgerAction){
-    const [,id,action]=ledgerAction;
-    if(action==='reversal')return reverseLedgerEvent(db,id,input);
-    return transitionLedgerEvent(db,id,action,input.metadata||{});
-   }
+   if(ledgerAction){const[,id,action]=ledgerAction;if(action==='reversal')return reverseLedgerEvent(db,id,input);return transitionLedgerEvent(db,id,action,input.metadata||{})}
    if(route==='/api/instruments'){
     const kind=text(input.kind,'kind'),symbol=text(input.symbol,'symbol').toUpperCase(),currency=text(input.currency,'currency').toUpperCase();
     const fields={crypto_spot:['network','asset'],equity:['issuer','share_class','exchange','listing_currency'],etf:['issuer','share_class','exchange','listing_currency'],cash:['currency_code'],fx_pair:['base','quote']}[kind];
@@ -59,29 +59,23 @@ export async function handle(req,res){
    }
    if(route==='/api/portfolios'){
     const name=text(input.name,'name'),reporting_currency=text(input.reporting_currency,'reporting_currency').toUpperCase(),idempotency_key=text(input.idempotency_key,'idempotency_key');
-    const id=hash(`portfolio:${idempotency_key}`),item={id,name,reporting_currency};const previous=db.portfolios.find(x=>x.id===id);
-    if(previous&&JSON.stringify(previous)!==JSON.stringify(item))throw new Error('idempotency key already used with different portfolio');if(!previous)db.portfolios.push(item);return previous||item;
+    const id=hash(`portfolio:${idempotency_key}`),item={id,name,reporting_currency};const previous=db.portfolios.find(x=>x.id===id);if(previous&&JSON.stringify(previous)!==JSON.stringify(item))throw new Error('idempotency key already used with different portfolio');if(!previous)db.portfolios.push(item);return previous||item;
    }
    if(route==='/api/flows'){
     const portfolio_id=text(input.portfolio_id,'portfolio_id');if(!db.portfolios.some(x=>x.id===portfolio_id))throw new Error('unknown portfolio_id');
-    const idempotency_key=text(input.idempotency_key,'idempotency_key'),amount=decimal(units(input.amount,'amount'));if(units(amount)<=0n)throw new Error('flow amount must be positive');
-    if(!['contribution','withdrawal'].includes(input.kind))throw new Error('kind must be contribution or withdrawal');
-    const item={id:hash(`${portfolio_id}:${idempotency_key}`),portfolio_id,idempotency_key,amount,currency:text(input.currency,'currency').toUpperCase(),occurred_at:timestamp(input.occurred_at,'occurred_at'),kind:input.kind};
-    const old=db.flows.find(x=>x.portfolio_id===portfolio_id&&x.idempotency_key===idempotency_key);if(old&&JSON.stringify(old)!==JSON.stringify(item))throw new Error('idempotency key already used with different input');if(!old)db.flows.push(item);return old||item;
+    const idempotency_key=text(input.idempotency_key,'idempotency_key'),amount=decimal(units(input.amount,'amount'));if(units(amount)<=0n)throw new Error('flow amount must be positive');if(!['contribution','withdrawal'].includes(input.kind))throw new Error('kind must be contribution or withdrawal');
+    const item={id:hash(`${portfolio_id}:${idempotency_key}`),portfolio_id,idempotency_key,amount,currency:text(input.currency,'currency').toUpperCase(),occurred_at:timestamp(input.occurred_at,'occurred_at'),kind:input.kind};const old=db.flows.find(x=>x.portfolio_id===portfolio_id&&x.idempotency_key===idempotency_key);if(old&&JSON.stringify(old)!==JSON.stringify(item))throw new Error('idempotency key already used with different input');if(!old)db.flows.push(item);return old||item;
    }
    if(route==='/api/valuations'){
-    const portfolio_id=text(input.portfolio_id,'portfolio_id');if(!db.portfolios.some(x=>x.id===portfolio_id))throw new Error('unknown portfolio_id');
-    if(!['complete','partial','unavailable'].includes(input.coverage))throw new Error('invalid coverage');if(input.coverage==='complete'&&input.amount==null)throw new Error('complete valuation requires amount');if(input.coverage==='unavailable'&&input.amount!=null)throw new Error('unavailable valuation cannot assert an amount');
+    const portfolio_id=text(input.portfolio_id,'portfolio_id');if(!db.portfolios.some(x=>x.id===portfolio_id))throw new Error('unknown portfolio_id');if(!['complete','partial','unavailable'].includes(input.coverage))throw new Error('invalid coverage');if(input.coverage==='complete'&&input.amount==null)throw new Error('complete valuation requires amount');if(input.coverage==='unavailable'&&input.amount!=null)throw new Error('unavailable valuation cannot assert an amount');
     const item={id:hash(input),portfolio_id,amount:input.amount==null?null:decimal(units(input.amount,'amount')),currency:text(input.currency,'currency').toUpperCase(),as_of:timestamp(input.as_of,'as_of'),coverage:input.coverage,provenance:input.provenance||[]};if(!db.valuations.some(x=>x.id===item.id))db.valuations.push(item);return item;
    }
    if(route==='/api/snapshots'){
-    const portfolio_id=text(input.portfolio_id,'portfolio_id');if(!db.portfolios.some(x=>x.id===portfolio_id))throw new Error('unknown portfolio_id');const item=createSnapshot(input);
-    for(const row of item.positions)if(!db.instruments.some(x=>x.id===row.instrument_id))throw new Error(`unknown instrument_id ${row.instrument_id}`);
+    const portfolio_id=text(input.portfolio_id,'portfolio_id');if(!db.portfolios.some(x=>x.id===portfolio_id))throw new Error('unknown portfolio_id');const item=createSnapshot(input);for(const row of item.positions)if(!db.instruments.some(x=>x.id===row.instrument_id))throw new Error(`unknown instrument_id ${row.instrument_id}`);
     const old=db.snapshots.find(x=>x.portfolio_id===portfolio_id&&x.snapshot_key===item.snapshot_key);if(old&&old.id!==item.id)throw new Error('snapshot_key already used with different snapshot content');if(!old)db.snapshots.push(item);return old||item;
    }
    if(route==='/api/corporate-actions'){
-    const plan=previewCorporateAction({action:input.action,positions:input.positions||[]}),old=db.corporate_actions.find(x=>x.action.idempotency_key===plan.action.idempotency_key);
-    if(old&&old.id!==plan.id)throw new Error('idempotency key already used with different corporate action');if(!old)db.corporate_actions.push(plan);return old||plan;
+    const plan=previewCorporateAction({action:input.action,positions:input.positions||[]}),old=db.corporate_actions.find(x=>x.action.idempotency_key===plan.action.idempotency_key);if(old&&old.id!==plan.id)throw new Error('idempotency key already used with different corporate action');if(!old)db.corporate_actions.push(plan);return old||plan;
    }
    throw new Error('not found');
   });
